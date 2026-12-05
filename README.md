@@ -88,18 +88,18 @@ python3 hc_sentiment/run_window.py --dtm
 python3 hc_sentiment/prepare_gpu_inputs.py --finbert
 # 4. Word methods: GI, LM, HC (returns and PhraseBank), SESTM and its sign-only variant (~2 min)
 python3 hc_sentiment/run_grid.py words
-# 5. GPU job: PhraseBank fine-tunes and frozen embeddings (about 1 h on one A100 80GB)
+# 5. GPU job: PhraseBank fine-tunes and frozen embeddings (about 35 min on one A100 80GB)
 python3 hc_sentiment/gpu/pod_job.py --data ~/data/stat236/pod/data --out ~/data/stat236/pod/out
 # 6. Return heads, evaluation, every table (~6 min)
 python3 hc_sentiment/run_grid.py evaluate
 ```
 
 Notes on the steps:
-- **Step 5 on RunPod:** `gpu/pod_orchestrate.py` (`up`, `run`, `watch`, `down`) runs step 5 there instead of on a local GPU. It needs the `runpod` package, an API key in `~/.runpod/config.toml` and an SSH key. The pod installs its dependencies with `gpu/pod_setup.sh`. The first run, which also scored an LLM, took 2.05 hours on one A100 80GB (about $4.30).
+- **Step 5 on RunPod:** `gpu/pod_orchestrate.py` (`up`, `run`, `watch`, `down`) runs step 5 there instead of on a local GPU. It needs the `runpod` package, an API key in `~/.runpod/config.toml` and an SSH key. The pod installs its dependencies with `gpu/pod_setup.sh`. The rerun took 35 minutes on one A100 80GB (about $1.20).
 - **Quick GPU test:** `pod_job.py --limit 1000` runs every GPU task on 1,000 windows.
 - **Outputs:** results are written to `~/data/stat236/results/grid/`. The copies in `results/` were taken from there.
 - **Reproducibility:** everything uses seed 236. The FinBERT checkpoint is `yiyanghkust/finbert-pretrain` at revision `88ab954a`. The other encoder is `bert-base-uncased`.
-- **Check of step 3:** we rebuilt its outputs and compared them with the files the reported run used. All of them matched exactly.
+- **Rerun check (2026-12-05):** the whole pipeline was rerun from this repository into a fresh data folder, with the GPU step on a new RunPod A100 (35 min, about $1.20). Every intermediate file and every reported number matched the original run exactly: the windows, vocabulary and document-term matrix, every method's score for every test article, all AUCs and intervals, the seven comparisons, the PhraseBank check, the learning curve and the tuning tables. The files in `results/` come from that rerun.
 
 ## Layout
 
