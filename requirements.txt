@@ -1,0 +1,13 @@
+# Versions used for the reported run (Python 3.12, macOS for CPU steps; CUDA pod for the GPU job)
+numpy==1.26.4
+scipy==1.17.1
+pandas==2.3.3
+scikit-learn==1.2.2
+pyarrow==24.0.0
+transformers==5.10.2
+tokenizers==0.22.2
+safetensors==0.7.0
+torch  # the GPU job used torch 2.7.1 with CUDA 12.6 (see hc_sentiment/gpu/pod_setup.sh)
+pytest
+# optional, only for gpu/pod_orchestrate.py:
+# runpod==2.4.1

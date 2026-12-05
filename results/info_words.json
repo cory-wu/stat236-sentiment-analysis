@@ -1,0 +1,37 @@
+{
+  "gi_pos": 1622,
+  "gi_neg": 1992,
+  "gi_dropped_both": 15,
+  "lm_pos_in_vocab": 347,
+  "lm_neg_in_vocab": 2345,
+  "hc_returns_words": 304,
+  "hc_returns_tested": 19894,
+  "hc_pb_words": 45,
+  "hc_pb_tested": 570,
+  "sestm_best": {
+    "kappa_q": 0.9,
+    "kappa": 1538,
+    "n_each": 100,
+    "n_words": 200,
+    "lam": 10.0,
+    "alpha_plus": 0.031143113523268817,
+    "alpha_minus": 0.031428472240281335,
+    "l1": 0.24981245274273906,
+    "auc": 0.5392437001438298,
+    "wd_auc": 0.5375063965187548,
+    "best": true
+  },
+  "sestm_sign_best": {
+    "kappa_q": 0.9,
+    "kappa": 1538,
+    "n_each": 100,
+    "n_words": 200,
+    "lam": 5.0,
+    "alpha_plus": 0.031143113523268817,
+    "alpha_minus": 0.031428472240281335,
+    "l1": 0.24930300854087728,
+    "auc": 0.5374097380641775,
+    "wd_auc": 0.5352065354145906,
+    "best": true
+  }
+}
