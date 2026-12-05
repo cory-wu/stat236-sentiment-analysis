@@ -25,7 +25,7 @@ The design is in [DESIGN.md](DESIGN.md), and the results are in [`results/`](res
 
 | Prior knowledge | None | Human labels (PhraseBank) | Returns |
 |---|---|---|---|
-| General | Harvard GI dictionary; Qwen2.5-3B-Instruct, prompted | BERT-base, fine-tuned | BERT-base frozen + logistic head |
+| General | Harvard GI dictionary | BERT-base, fine-tuned | BERT-base frozen + logistic head |
 | Finance | Loughran–McDonald dictionary | FinBERT-pretrain, fine-tuned | FinBERT-pretrain frozen + logistic head |
 | Task data only | — | HC dictionary | HC dictionary; SESTM |
 
@@ -35,13 +35,12 @@ The design is in [DESIGN.md](DESIGN.md), and the results are in [`results/`](res
   2. Set the cutoff with Higher Criticism (Donoho and Jin).
   3. Weight each kept word by its sign.
 - **SESTM** follows Ke, Kelly and Xiu: screen words, estimate positive and negative topics, then score articles by penalized likelihood.
-- **Qwen:** the prompted model's results are in `results/`, but the paper leaves it out. It was released in 2024, so its training text probably overlaps the 2022–23 test period.
+- **No LLM cell.** An earlier version also prompted Qwen2.5-3B-Instruct. It was dropped, because the model was released in 2024 and its training text probably overlaps the 2022–23 test period.
 
 ## Results (within-day AUC, 2022–23 test set)
 
 | Method | AUC | 95% interval |
 |---|---|---|
-| Qwen2.5-3B, prompted (look-ahead risk) | 0.535 | [0.531, 0.539] |
 | SESTM | 0.534 | [0.530, 0.538] |
 | FinBERT, PhraseBank | 0.531 | [0.527, 0.536] |
 | FinBERT, returns | 0.529 | [0.525, 0.533] |
@@ -89,17 +88,17 @@ python3 hc_sentiment/run_window.py --dtm
 python3 hc_sentiment/prepare_gpu_inputs.py --finbert
 # 4. Word methods: GI, LM, HC (returns and PhraseBank), SESTM and its sign-only variant (~2 min)
 python3 hc_sentiment/run_grid.py words
-# 5. GPU job: PhraseBank fine-tunes, frozen embeddings, Qwen scores (about 2 h on one A100 80GB)
+# 5. GPU job: PhraseBank fine-tunes and frozen embeddings (about 1 h on one A100 80GB)
 python3 hc_sentiment/gpu/pod_job.py --data ~/data/stat236/pod/data --out ~/data/stat236/pod/out
 # 6. Return heads, evaluation, every table (~6 min)
 python3 hc_sentiment/run_grid.py evaluate
 ```
 
 Notes on the steps:
-- **Step 5 on RunPod:** `gpu/pod_orchestrate.py` (`up`, `run`, `watch`, `down`) runs step 5 there instead of on a local GPU. It needs the `runpod` package, an API key in `~/.runpod/config.toml` and an SSH key. The pod installs its dependencies with `gpu/pod_setup.sh`. Our run took 2.05 hours on one A100 80GB, about $4.30.
+- **Step 5 on RunPod:** `gpu/pod_orchestrate.py` (`up`, `run`, `watch`, `down`) runs step 5 there instead of on a local GPU. It needs the `runpod` package, an API key in `~/.runpod/config.toml` and an SSH key. The pod installs its dependencies with `gpu/pod_setup.sh`. The first run, which also scored an LLM, took 2.05 hours on one A100 80GB (about $4.30).
 - **Quick GPU test:** `pod_job.py --limit 1000` runs every GPU task on 1,000 windows.
 - **Outputs:** results are written to `~/data/stat236/results/grid/`. The copies in `results/` were taken from there.
-- **Reproducibility:** everything uses seed 236. The FinBERT checkpoint is `yiyanghkust/finbert-pretrain` at revision `88ab954a`. The other models are `bert-base-uncased` and `Qwen/Qwen2.5-3B-Instruct`.
+- **Reproducibility:** everything uses seed 236. The FinBERT checkpoint is `yiyanghkust/finbert-pretrain` at revision `88ab954a`. The other encoder is `bert-base-uncased`.
 - **Check of step 3:** we rebuilt its outputs and compared them with the files the reported run used. All of them matched exactly.
 
 ## Layout
@@ -120,7 +119,7 @@ Notes on the steps:
 
 ## Caveats
 
-- **Look-ahead.** Qwen2.5 was released in September 2024, and the LM dictionary release used here runs to 2025. Every return-trained method uses data only through 2021.
+- **Look-ahead.** The LM dictionary release used here runs to 2025. Every return-trained method uses data only through 2021, and BERT's pretraining ends in 2018.
 - **FinBERT truncation.** FinBERT's own tokenizer splits finance text more finely, so it truncates 13% of windows at its 512-token limit.
 - **Domain shift.** PhraseBank consists of single sentences about Finnish firms, while the test articles are US news.
 - **The label window** opens two days before publication. AUC measures agreement with the price move around publication, not prediction of later returns.

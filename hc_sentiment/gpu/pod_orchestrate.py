@@ -6,7 +6,7 @@ Runs locally with the runpod package installed. API key from ~/.runpod/config.to
   up                      create the pod (A100 80GB, else L40S), push code + data, start the smoke run
   run   -- ARGS           start pod_job.py with ARGS on the live pod (output to out/)
   status                  last log lines of every run on the pod
-  pull  OUTDIR            copy the pod's OUTDIR back to ~/data/stat236/pod/<OUTDIR>
+  pull  OUTDIR            copy the pod's OUTDIR back to $STAT236_DATA/pod/<OUTDIR>
   watch                   wait for "all done" in out/remote_run.log, pull out/, terminate; stops at --cap-usd
   down                    terminate the pod
 """
@@ -24,7 +24,7 @@ from pathlib import Path
 import runpod
 
 HERE = Path(__file__).resolve().parent
-LOCAL = Path.home() / "data" / "stat236" / "pod"
+LOCAL = Path(os.environ.get("STAT236_DATA", Path.home() / "data" / "stat236")) / "pod"  # same root as config.py
 STATE = LOCAL / "pod_state.json"
 IMAGE = "runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04"
 GPUS = ["NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB", "NVIDIA L40S"]

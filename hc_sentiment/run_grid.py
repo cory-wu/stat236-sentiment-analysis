@@ -2,7 +2,7 @@
 
   python3 hc_sentiment/run_grid.py words      fit GI, LM, HC (returns, PhraseBank), SESTM (+ sign-only)
                                               on the window DTM; learning curve for HC and SESTM
-  python3 hc_sentiment/run_grid.py evaluate   add the GPU outputs (fine-tunes, return heads, Qwen),
+  python3 hc_sentiment/run_grid.py evaluate   add the GPU outputs (fine-tunes, return heads),
                                               then every table in DESIGN.md 5.1-5.3
 
 Sample: windows outside price-event articles. Train 2017-21 (tune: fit 2017-20, validate 2021),
@@ -163,7 +163,7 @@ def cmd_words() -> None:
 ENC = ("bert", "finbert")
 HEAD_C = (1e-4, 1e-3, 1e-2, 1e-1, 1.0)
 CELLS = {  # method -> (prior row, supervision column)
-    "Harvard GI": ("General", "None"), "Qwen2.5-3B, prompted": ("General", "None"),
+    "Harvard GI": ("General", "None"),
     "BERT, PhraseBank": ("General", "Human labels"), "BERT, returns": ("General", "Returns"),
     "LM": ("Finance", "None"), "FinBERT, PhraseBank": ("Finance", "Human labels"),
     "FinBERT, returns": ("Finance", "Returns"),
@@ -224,16 +224,6 @@ def fit_heads(data: Data) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
         del Z
     return test_scores, pd.DataFrame(tune_rows), pd.DataFrame(lc_rows)
 
-
-def qwen_scores(tag: str = "") -> pd.DataFrame:
-    q = pd.concat([pd.read_parquet(f) for f in sorted(POD.glob(f"qwen{tag}_[0-9][0-9][0-9].parquet"))])
-    tot = q["p_yes"] + q["p_no"] + q["p_unk"]
-    return q.assign(score=(q["p_yes"] - q["p_no"]) / tot,
-                    answer=np.select([(q["p_yes"] >= q["p_no"]) & (q["p_yes"] >= q["p_unk"]),
-                                      q["p_no"] >= q["p_unk"]], ["YES", "NO"], "UNKNOWN"))
-
-
-# ---------------------------------------------------------------- evaluation
 
 def day_parts(score: np.ndarray, y: np.ndarray, day: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per-day (U_d, P_d) of the within-day AUC, days in sorted order."""
@@ -302,8 +292,6 @@ def cmd_evaluate() -> None:
     for k, (ids, s) in heads.items():
         if not k.startswith("_pb"):
             sc = sc.merge(pd.DataFrame({"doc_id": ids, k: s}), on="doc_id", how="left")
-    q = qwen_scores()
-    sc = sc.merge(q[["doc_id", "score"]].rename(columns={"score": "Qwen2.5-3B, prompted"}), on="doc_id", how="left")
     miss = sc[list(CELLS)].isna().sum()
     if miss.any():
         raise ValueError(f"missing test scores: {miss[miss > 0].to_dict()}")
@@ -318,7 +306,6 @@ def cmd_evaluate() -> None:
               ).to_csv(OUT / "learning_curve.csv", index=False)
     phrasebank_table(heads).to_csv(OUT / "phrasebank_test.csv", index=False)
     (OUT / "grid_table.tex").write_text(grid_tex(res))
-    (OUT / "qwen_answers.json").write_text(json.dumps(q["answer"].value_counts(normalize=True).to_dict(), indent=2))
     say("\n" + res[["method", "auc_within_day", "wd_ci_lo", "wd_ci_hi", "auc", "coverage"]].round(4).to_string())
     say("\n" + con.round(4).to_string())
 
@@ -335,8 +322,6 @@ def phrasebank_table(heads: dict) -> pd.DataFrame:
     for k, (ids, v) in heads.items():
         if k.startswith("_pb"):
             s = s.merge(pd.DataFrame({"sentence_id": ids, k[4:]: v}), on="sentence_id")
-    qp = qwen_scores("_pb").assign(sentence_id=lambda x: -x["doc_id"] - 1)
-    s = s.merge(qp[["sentence_id", "score"]].rename(columns={"score": "Qwen2.5-3B, prompted"}), on="sentence_id")
     return pd.DataFrame([{"method": k, "pb_test_auc": auc(s[k].to_numpy(float), s["label"].to_numpy()),
                           "n": len(s)} for k in CELLS if k in s])
 

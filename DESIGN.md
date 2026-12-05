@@ -2,6 +2,8 @@
 
 This is the design the code implements, written before the run (2026-12-05) and lightly edited for sharing. Section numbers are cited in the code's docstrings. Section 9 records what the build found where it differed from the plan. Results are in `results/` and summarized in the README.
 
+The original design also had a prompted LLM (Qwen2.5-3B-Instruct) in the general-language, no-supervision cell. It was dropped, because the model was released in 2024 and its training text probably overlaps the 2022–23 test period. This document and the code leave it out.
+
 ## 1. Purpose
 
 Lewis's Table 1 sorts the sentiment methods in the literature by two axes: the **prior linguistic knowledge** they start from (general language, finance, task data only) and the **task-specific supervision** used to build the scoring rule (none, human labels, returns). The literature can't compare cells, because each study differs in data, period, horizon and model at once (the instructor's "not directly comparable" point).
@@ -14,14 +16,13 @@ Question answered: on the same test, how much does each source of prior knowledg
 
 | Prior knowledge | None (score used as is) | Human labels (PhraseBank) | Returns (FNSPID 2017–21) |
 |---|---|---|---|
-| **General language** | Harvard GI dictionary; prompted Qwen2.5-3B-Instruct | BERT-base fine-tuned on PhraseBank | BERT-base frozen + logistic head on return signs |
+| **General language** | Harvard GI dictionary | BERT-base fine-tuned on PhraseBank | BERT-base frozen + logistic head on return signs |
 | **Finance** | Loughran–McDonald dictionary | FinBERT fine-tuned on PhraseBank | FinBERT frozen + logistic head on return signs |
 | **Task data only** | — (empty by construction) | HC dictionary trained on PhraseBank | HC dictionary trained on returns; SESTM |
 
-Eleven methods in eight cells. Model identifiers:
+Nine methods in eight cells. Model identifiers:
 - BERT-base: `bert-base-uncased` (Devlin et al. 2019).
 - FinBERT: `yiyanghkust/finbert-pretrain`, Huang, Wang and Yang's pretrain-only model (BERT-base architecture, own finance vocabulary). It has not been fine-tuned on any sentiment labels. That is the reason to use it rather than `ProsusAI/finbert` or `finbert-tone`: we do the fine-tuning ourselves, the same way as for BERT.
-- LLM: `Qwen/Qwen2.5-3B-Instruct`.
 
 ## 3. Held fixed across every method
 
@@ -41,7 +42,6 @@ The encoders can read at most 512 tokens, so every method in the grid reads the 
 - **One window, one tokenizer:** the window is built once with BERT's tokenizer and stored as text (`window_text`). Every method gets that same string:
   - the word methods re-tokenize it with the existing word tokenizer;
   - FinBERT tokenizes it with its own vocabulary and truncates at 512 if needed (we log how often, expected rare);
-  - Qwen gets it inside its prompt.
 - **What has to be rebuilt:** the document–term matrix and vocabulary, from `window_text`. The vocabulary is words in at least 50 training (2017–21) windows, plus every LM and Harvard GI word.
 - **Full-text check (appendix only):** HC, SESTM, LM and GI re-run on the full article text. This shows how much the word methods lose by being truncated, which is an advantage they have in practice.
 
@@ -62,7 +62,7 @@ Embeddings are computed for every article on a RunPod GPU (Section 6), so the en
   - HC has nothing to tune and trains on the 70%;
   - the 20% feeds the secondary evaluation (Section 5.3).
 
-**No-supervision column.** No training. LM and GI are used as published, and the LLM prompt is fixed before any test result is seen.
+**No-supervision column.** No training. LM and GI are used as published.
 
 ### 3.4 Tuning
 
@@ -70,7 +70,7 @@ Embeddings are computed for every article on a RunPod GPU (Section 6), so the en
   - **SESTM:** the existing grid (words per side ∈ {25, 50, 100, 250, 500}, κ quantile ∈ {0.86, 0.90, 0.94}, λ ∈ {1, 5, 10}). It now uses `criterion="auc"` computed within day, instead of the paper's L1 rank loss. This differs from an earlier full-text run, which used the rank loss.
   - **Encoder return heads:** L2-penalized logistic regression on standardized embeddings, with C ∈ {1e-4, 1e-3, 1e-2, 1e-1, 1}.
   - **PhraseBank fine-tunes:** epochs ∈ {1, …, 4}, chosen by validation-sentence AUC. These are the only settings not chosen on 2021 returns, because they belong to the human-label column.
-- **No tuning:** HC (both versions), LM, GI, the LLM. HC needing no tuning is a property we report, not a handicap to correct.
+- **No tuning:** HC (both versions), LM, GI. HC needing no tuning is a property we report, not a handicap to correct.
 - **Fixed fine-tuning settings, same for both encoders, not tuned:** learning rate 2e-5, batch size 32, maximum length 128 for PhraseBank sentences, AdamW, linear decay with 10% warm-up, seed 236.
 
 ### 3.5 One scoring rule for every word list
@@ -89,7 +89,6 @@ This applies to Harvard GI, LM, HC on PhraseBank and HC on returns (sign weights
 | SESTM | $\hat p_i$ from penalized likelihood |
 | Encoder + return head | predicted log-odds of $y_i = 1$ |
 | Fine-tuned encoder | $P(\text{pos}) - P(\text{neg})$ from the two-class head, equivalently a monotone transform of the logit |
-| Qwen | $P(\text{YES}) - P(\text{NO})$, from next-token probabilities renormalized over {YES, UNKNOWN, NO} |
 
 Ties count as half in AUC. Every method's **coverage** (the share of test articles with a nonzero score, or, for continuous scores, the share not tied at the modal value) is reported next to its AUC. On full article text LM's coverage was 86%; it is lower on the window (80%).
 
@@ -101,18 +100,6 @@ Ties count as half in AUC. Every method's **coverage** (the share of test articl
 - **Harvard GI:** Harvard IV-4 "Positiv" and "Negativ" categories (from the General Inquirer spreadsheet `inqtabs`, or the copy bundled with `pysentiment2`; record which one and its sha256 in `raw/MANIFEST.md`).
   - Strip sense markers ("CHARGE#1" → "charge").
   - Drop any word on both lists after stripping, and record the count.
-
-### 4.2 Prompted LLM (None column)
-
-- **Model:** `Qwen/Qwen2.5-3B-Instruct`, bf16, deterministic (no sampling).
-- **Prompt:** adapted from Lopez-Lira and Tang (2025). Check the wording against the paper before running and record the final text in the code. The draft:
-  - System: "You are a financial expert with stock recommendation experience."
-  - User: "Answer "YES" if good news, "NO" if bad news, or "UNKNOWN" if uncertain. Answer with one word. Is this article good or bad for the stock price of the company with ticker {TICKER} in the short term?\n\n{window_text}"
-- **Score:** one forward pass on the chat-templated prompt, then the next-token probabilities of the first token of "YES", "NO" and "UNKNOWN" (check that each is a single token in Qwen's tokenizer; otherwise use the first-token probability and log the issue).
-  - $\hat s_i = (P_{\text{YES}} - P_{\text{NO}})/(P_{\text{YES}} + P_{\text{NO}} + P_{\text{UNK}})$.
-  - Also store the argmax answer, so we can report the three-way version Lopez-Lira and Tang use and its share of ties.
-- **No tuning,** no few-shot examples, prompt fixed before any test score is computed.
-- **Look-ahead:** Qwen2.5 was released September 2024 and its training data plausibly include 2022–23 news. The paper reports this cell with that caveat (Section 8).
 
 ### 4.3 Encoders, fine-tuned on PhraseBank (Human-labels column)
 
@@ -168,11 +155,11 @@ Paired differences in within-day AUC, with day-block bootstrap intervals and p-v
 | P3 | LM vs Harvard GI | finance vs general list | scoring rule, no supervision |
 | M1 | SESTM vs HC on returns | method (cutoff + scorer) | supervision, prior |
 
-Every other pair (for example Qwen vs SESTM) differs in method, prior and supervision at once. The paper may report these differences but does not attribute them to either axis.
+Every other pair (for example FinBERT on PhraseBank vs SESTM) differs in method, prior and supervision at once. The paper may report these differences but does not attribute them to either axis.
 
 ### 5.3 Secondary evaluations (appendix)
 
-1. **PhraseBank held-out test (20% split):** AUC positive vs negative for all eleven methods. This is the human-label counterpart of the main test: "do prices agree with people?" read from both sides.
+1. **PhraseBank held-out test (20% split):** AUC positive vs negative for all nine methods. This is the human-label counterpart of the main test: "do prices agree with people?" read from both sides.
 2. **Learning curve:** the four return-trained methods refit on nested random subsets of the 2017–21 training articles, of size 10,000, 50,000 and all (about 242,000), seed 236. The settings tuned at full size are reused, and the test is the main one.
    - This answers the proposal's "how much labeled data matters" for each method.
    - It is cheap once the embeddings exist.
@@ -201,11 +188,10 @@ They came from an earlier three-method design on full article text and are not p
 1. PhraseBank fine-tunes, BERT and FinBERT (minutes).
 2. Score every test window and the PhraseBank test split with both fine-tuned models.
 3. Frozen mean-pooled embeddings of every window for both encoders: about 870,000 forward passes at 512 tokens.
-4. Qwen2.5-3B scores for every test window: about 192,000 prefill-only passes of about 600 tokens.
 
 **Pod setup:**
 - GPU: one A100 80GB, or an L40S if no A100 is free.
-- Expected wall time 1.5–2.5 hours, expected cost $3–6.
+- Expected wall time about 1 hour.
 - Spending cap: `gpu/pod_orchestrate.py watch --cap-usd`. The watcher pulls partial output and terminates the pod at the cap.
 - Orchestration: `gpu/pod_orchestrate.py` (up / status / pull / watch / down): files move by tar over ssh, and the pod is **terminated when its jobs finish**.
 - Inputs: `window_text` parquet (`doc_id`, `window_text`, `ticker`) and the PhraseBank splits.
@@ -228,7 +214,6 @@ The plan's module list changed during the build. The README's "Layout" and "Repr
   | BERT | 2018 | no |
   | FinBERT-pretrain | 2019 or earlier (verify in Huang et al.) | probably no |
   | LM master dictionary | 1993–**2025** version | yes, slight: the lists are updated with later filings. Check whether the 2022–23 additions matter, or use an older release if one is at hand |
-  | Qwen2.5 | data through about 2024 | likely yes |
   | HC, SESTM, heads | 2021 | no |
 
 - **Domain shift in the human-label column:** PhraseBank is single sentences about Finnish firms, scored here on US article windows. The shift is the same for every method in that column, so it moves the column, not comparisons within it.
@@ -239,7 +224,6 @@ The plan's module list changed during the build. The README's "Layout" and "Repr
 - **Windows:** 482,675 built (mean 454 BERT tokens; 69.8% reach the 512 limit; no character-cap cuts). Window DTM: 22,399 words. Main sample without price events: 434,663 windows (241,507 for training 2017–21, 193,156 for testing).
 - **Harvard GI:** the `HIV-4.csv` copy bundled in `pysentiment2` 0.1.1 (the inquirer site did not answer). sha256 `32e87330…bdc6417db`, saved to `raw/gi/`. That gives 1,622 positive and 1,992 negative words; 15 words were on both lists and are dropped.
 - **FinBERT:** `yiyanghkust/finbert-pretrain` (revision 88ab954a), re-saved as safetensors with its pooler (`BertForPreTraining`), tokenizer lower-cased. **11% of windows exceed 512 FinBERT tokens** (smoke test: 112 of 1,000) and are truncated, because its vocabulary splits finance text differently from BERT's. This is a deviation from "expected rare" in 3.2; the paper should mention it.
-- **Qwen prompt:** checked against Lopez-Lira and Tang (Section 4, ar5iv version of 2024-09-11) and used verbatim, except that "headline" becomes "article" and the ticker replaces the company name. Qwen's default system message is kept. YES, NO and UNKNOWN are each a single token. Smoke test: 99% of probability mass on the three answers; argmax shares NO 76%, YES 13%, UNKNOWN 11% (gate passed).
 - **Fine-tune gates:** BERT best epoch 4, PhraseBank test AUC 0.984; FinBERT validation AUC 0.99 (gate passed).
 - **SESTM tuned (within-day AUC on 2021):** 100 words per side, κ quantile 0.90, λ = 10. Sign-only version: same words, λ = 5.
-- **Pod:** A100 80GB PCIe at $2.09/h. Pod throughput: about 750–800 windows/s for the encoders and about 41 windows/s for Qwen.
+- **Pod:** A100 80GB PCIe at $2.09/h. Pod throughput: about 750–800 windows/s for the encoders.
